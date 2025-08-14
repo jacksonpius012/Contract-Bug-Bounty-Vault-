@@ -6,11 +6,27 @@
 (define-constant ERR_REPORT_ALREADY_PROCESSED (err u104))
 (define-constant ERR_INVALID_SEVERITY (err u105))
 (define-constant ERR_VAULT_EMPTY (err u106))
+(define-constant ERR_INVALID_TIER (err u107))
 
 (define-constant SEVERITY_LOW u1)
 (define-constant SEVERITY_MEDIUM u2)
 (define-constant SEVERITY_HIGH u3)
 (define-constant SEVERITY_CRITICAL u4)
+
+(define-constant TIER_ROOKIE u1)
+(define-constant TIER_EXPERIENCED u2)
+(define-constant TIER_EXPERT u3)
+(define-constant TIER_ELITE u4)
+
+(define-constant REPUTATION_PER_LOW u10)
+(define-constant REPUTATION_PER_MEDIUM u25)
+(define-constant REPUTATION_PER_HIGH u50)
+(define-constant REPUTATION_PER_CRITICAL u100)
+
+(define-constant TIER_ROOKIE_THRESHOLD u0)
+(define-constant TIER_EXPERIENCED_THRESHOLD u100)
+(define-constant TIER_EXPERT_THRESHOLD u500)
+(define-constant TIER_ELITE_THRESHOLD u1500)
 
 (define-map bounty-rates uint uint)
 (define-map bug-reports uint {
@@ -26,8 +42,12 @@
 (define-map researcher-stats principal {
     total-reports: uint,
     successful-reports: uint,
-    total-earned: uint
+    total-earned: uint,
+    reputation-points: uint,
+    current-tier: uint
 })
+
+(define-map tier-multipliers uint uint)
 
 (define-data-var next-report-id uint u1)
 (define-data-var vault-balance uint u0)
@@ -43,6 +63,11 @@
 (map-set bounty-rates SEVERITY_MEDIUM u5000000)
 (map-set bounty-rates SEVERITY_HIGH u15000000)
 (map-set bounty-rates SEVERITY_CRITICAL u50000000)
+
+(map-set tier-multipliers TIER_ROOKIE u100)
+(map-set tier-multipliers TIER_EXPERIENCED u110)
+(map-set tier-multipliers TIER_EXPERT u125)
+(map-set tier-multipliers TIER_ELITE u150)
 
 (define-read-only (get-contract-owner)
     CONTRACT_OWNER
@@ -70,7 +95,7 @@
 
 (define-read-only (get-researcher-stats (researcher principal))
     (default-to 
-        {total-reports: u0, successful-reports: u0, total-earned: u0}
+        {total-reports: u0, successful-reports: u0, total-earned: u0, reputation-points: u0, current-tier: TIER_ROOKIE}
         (map-get? researcher-stats researcher)
     )
 )
@@ -81,6 +106,48 @@
 
 (define-read-only (calculate-reward (severity uint))
     (get-bounty-rate severity)
+)
+
+(define-read-only (get-reputation-points-for-severity (severity uint))
+    (if (is-eq severity SEVERITY_LOW)
+        REPUTATION_PER_LOW
+        (if (is-eq severity SEVERITY_MEDIUM)
+            REPUTATION_PER_MEDIUM
+            (if (is-eq severity SEVERITY_HIGH)
+                REPUTATION_PER_HIGH
+                (if (is-eq severity SEVERITY_CRITICAL)
+                    REPUTATION_PER_CRITICAL
+                    u0
+                )
+            )
+        )
+    )
+)
+
+(define-read-only (calculate-tier-from-reputation (reputation uint))
+    (if (>= reputation TIER_ELITE_THRESHOLD)
+        TIER_ELITE
+        (if (>= reputation TIER_EXPERT_THRESHOLD)
+            TIER_EXPERT
+            (if (>= reputation TIER_EXPERIENCED_THRESHOLD)
+                TIER_EXPERIENCED
+                TIER_ROOKIE
+            )
+        )
+    )
+)
+
+(define-read-only (get-tier-multiplier (tier uint))
+    (default-to u100 (map-get? tier-multipliers tier))
+)
+
+(define-read-only (calculate-final-reward (base-reward uint) (tier uint))
+    (let 
+        (
+            (multiplier (get-tier-multiplier tier))
+        )
+        (/ (* base-reward multiplier) u100)
+    )
 )
 
 (define-public (deposit-funds (amount uint))
@@ -116,7 +183,9 @@
             (map-set researcher-stats tx-sender {
                 total-reports: (+ (get total-reports current-stats) u1),
                 successful-reports: (get successful-reports current-stats),
-                total-earned: (get total-earned current-stats)
+                total-earned: (get total-earned current-stats),
+                reputation-points: (get reputation-points current-stats),
+                current-tier: (get current-tier current-stats)
             })
         )
         
@@ -157,29 +226,35 @@
     (let 
         (
             (report (unwrap! (map-get? bug-reports report-id) ERR_REPORT_NOT_FOUND))
-            (reward-amount (get reward-amount report))
+            (base-reward (get reward-amount report))
             (reporter (get reporter report))
+            (current-stats (get-researcher-stats reporter))
+            (severity (get severity report))
+            (reputation-points (get reputation-points current-stats))
+            (new-reputation (+ reputation-points (get-reputation-points-for-severity severity)))
+            (new-tier (calculate-tier-from-reputation new-reputation))
+            (final-reward (calculate-final-reward base-reward (get current-tier current-stats)))
         )
         (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
         (asserts! (is-eq (get status report) STATUS_APPROVED) ERR_REPORT_ALREADY_PROCESSED)
-        (asserts! (>= (var-get vault-balance) reward-amount) ERR_INSUFFICIENT_FUNDS)
+        (asserts! (>= (var-get vault-balance) final-reward) ERR_INSUFFICIENT_FUNDS)
         
-        (try! (as-contract (stx-transfer? reward-amount tx-sender reporter)))
+        (try! (as-contract (stx-transfer? final-reward tx-sender reporter)))
         
-        (var-set vault-balance (- (var-get vault-balance) reward-amount))
-        (var-set total-paid-out (+ (var-get total-paid-out) reward-amount))
+        (var-set vault-balance (- (var-get vault-balance) final-reward))
+        (var-set total-paid-out (+ (var-get total-paid-out) final-reward))
         
         (map-set bug-reports report-id (merge report {status: STATUS_PAID}))
         
-        (let ((current-stats (get-researcher-stats reporter)))
-            (map-set researcher-stats reporter {
-                total-reports: (get total-reports current-stats),
-                successful-reports: (+ (get successful-reports current-stats) u1),
-                total-earned: (+ (get total-earned current-stats) reward-amount)
-            })
-        )
+        (map-set researcher-stats reporter {
+            total-reports: (get total-reports current-stats),
+            successful-reports: (+ (get successful-reports current-stats) u1),
+            total-earned: (+ (get total-earned current-stats) final-reward),
+            reputation-points: new-reputation,
+            current-tier: new-tier
+        })
         
-        (ok reward-amount)
+        (ok final-reward)
     )
 )
 
@@ -228,4 +303,46 @@
 
 (define-read-only (get-total-reports)
     (- (var-get next-report-id) u1)
+)
+
+(define-public (update-tier-multiplier (tier uint) (new-multiplier uint))
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (asserts! (and (>= tier TIER_ROOKIE) (<= tier TIER_ELITE)) ERR_INVALID_TIER)
+        (asserts! (> new-multiplier u0) ERR_INVALID_AMOUNT)
+        
+        (map-set tier-multipliers tier new-multiplier)
+        (ok new-multiplier)
+    )
+)
+
+(define-read-only (get-tier-name (tier uint))
+    (if (is-eq tier TIER_ROOKIE)
+        "Rookie"
+        (if (is-eq tier TIER_EXPERIENCED)
+            "Experienced"
+            (if (is-eq tier TIER_EXPERT)
+                "Expert"
+                (if (is-eq tier TIER_ELITE)
+                    "Elite"
+                    "Unknown"
+                )
+            )
+        )
+    )
+)
+
+(define-read-only (get-leaderboard-info (researcher principal))
+    (let 
+        (
+            (stats (get-researcher-stats researcher))
+        )
+        {
+            researcher: researcher,
+            reputation: (get reputation-points stats),
+            tier: (get current-tier stats),
+            successful-reports: (get successful-reports stats),
+            total-earned: (get total-earned stats)
+        }
+    )
 )

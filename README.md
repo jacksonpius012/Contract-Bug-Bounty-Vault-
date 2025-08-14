@@ -13,6 +13,7 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 - 💸 **Automated Payouts**: Instant STX payments to researchers
 - 📈 **Researcher Stats**: Track performance and earnings of security researchers
 - ⚡ **Emergency Controls**: Pause/resume functionality for security
+- 🏆 **Reputation & Tier System**: Gamified progression with tier-based bonus multipliers
 
 ## 🎯 Severity Levels & Rewards
 
@@ -23,6 +24,23 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 | 🟠 High | 15 STX | Serious security flaws |
 | 🔴 Critical | 50 STX | Critical vulnerabilities |
 
+## 🏆 Reputation & Tier System
+
+Researchers earn reputation points and unlock progressive tiers with exclusive benefits:
+
+| Tier | 🏅 Name | 📊 Reputation Required | 🎉 Bonus Multiplier | 💰 Example (5 STX base) |
+|------|---------|----------------------|-------------------|-------------------------|
+| 🥉 1 | Rookie | 0 points | 100% (no bonus) | 5 STX |
+| 🥈 2 | Experienced | 100 points | 110% (+10%) | 5.5 STX |
+| 🥇 3 | Expert | 500 points | 125% (+25%) | 6.25 STX |
+| 💎 4 | Elite | 1500 points | 150% (+50%) | 7.5 STX |
+
+### 📈 Reputation Points Earned:
+- 🟢 Low Severity: 10 points
+- 🟡 Medium Severity: 25 points  
+- 🟠 High Severity: 50 points
+- 🔴 Critical Severity: 100 points
+
 ## 🔧 Contract Functions
 
 ### 💼 Admin Functions
@@ -31,6 +49,7 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 - `reject-bug-report(report-id)` - Reject a bug report
 - `pay-bounty(report-id)` - Pay approved bounty to researcher
 - `update-bounty-rate(severity, new-rate)` - Modify reward amounts
+- `update-tier-multiplier(tier, new-multiplier)` - Adjust tier bonus percentages
 - `withdraw-funds(amount)` - Withdraw unused funds
 - `emergency-pause()` - Pause all submissions
 - `resume-vault()` - Resume normal operations
@@ -41,8 +60,11 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 ### 📊 Read-Only Functions
 - `get-vault-balance()` - Check current vault balance
 - `get-bug-report(report-id)` - Get details of specific bug report
-- `get-researcher-stats(researcher)` - View researcher's performance stats
+- `get-researcher-stats(researcher)` - View researcher's performance stats including reputation and tier
 - `get-bounty-rate(severity)` - Check current reward rate for severity level
+- `get-leaderboard-info(researcher)` - Get researcher's leaderboard data
+- `get-tier-name(tier)` - Get human-readable tier name
+- `calculate-final-reward(base-reward, tier)` - Preview tier-adjusted reward amount
 
 ## 🚀 Quick Start
 
