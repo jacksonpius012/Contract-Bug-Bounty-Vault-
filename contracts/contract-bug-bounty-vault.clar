@@ -7,6 +7,7 @@
 (define-constant ERR_INVALID_SEVERITY (err u105))
 (define-constant ERR_VAULT_EMPTY (err u106))
 (define-constant ERR_INVALID_TIER (err u107))
+(define-constant ERR_INVALID_MULTIPLIER (err u108))
 
 (define-constant SEVERITY_LOW u1)
 (define-constant SEVERITY_MEDIUM u2)
@@ -27,6 +28,20 @@
 (define-constant TIER_EXPERIENCED_THRESHOLD u100)
 (define-constant TIER_EXPERT_THRESHOLD u500)
 (define-constant TIER_ELITE_THRESHOLD u1500)
+
+(define-constant VAULT_LOW_THRESHOLD u10000000)
+(define-constant VAULT_MEDIUM_THRESHOLD u50000000)
+(define-constant VAULT_HIGH_THRESHOLD u100000000)
+
+(define-constant MULTIPLIER_LOW u50)
+(define-constant MULTIPLIER_MEDIUM u100)
+(define-constant MULTIPLIER_HIGH u150)
+(define-constant MULTIPLIER_ABUNDANCE u200)
+
+(define-constant ACTIVITY_WINDOW u144)
+(define-constant ACTIVITY_LOW_THRESHOLD u2)
+(define-constant ACTIVITY_MEDIUM_THRESHOLD u5)
+(define-constant ACTIVITY_HIGH_THRESHOLD u10)
 
 (define-map bounty-rates uint uint)
 (define-map bug-reports uint {
@@ -53,6 +68,9 @@
 (define-data-var vault-balance uint u0)
 (define-data-var total-paid-out uint u0)
 (define-data-var vault-active bool true)
+(define-data-var dynamic-pricing-enabled bool true)
+(define-data-var recent-activity-count uint u0)
+(define-data-var last-activity-reset uint u0)
 
 (define-constant STATUS_PENDING u1)
 (define-constant STATUS_APPROVED u2)
@@ -83,6 +101,14 @@
 
 (define-read-only (get-vault-status)
     (var-get vault-active)
+)
+
+(define-read-only (get-dynamic-pricing-status)
+    (var-get dynamic-pricing-enabled)
+)
+
+(define-read-only (get-recent-activity-count)
+    (var-get recent-activity-count)
 )
 
 (define-read-only (get-bounty-rate (severity uint))
@@ -150,6 +176,81 @@
     )
 )
 
+(define-private (update-activity-counter)
+    (let 
+        (
+            (current-block stacks-block-height)
+            (last-reset (var-get last-activity-reset))
+            (blocks-passed (if (> current-block last-reset) (- current-block last-reset) u0))
+        )
+        (if (>= blocks-passed ACTIVITY_WINDOW)
+            (begin
+                (var-set recent-activity-count u1)
+                (var-set last-activity-reset current-block)
+            )
+            (var-set recent-activity-count (+ (var-get recent-activity-count) u1))
+        )
+    )
+)
+
+(define-read-only (get-vault-health-multiplier)
+    (let 
+        (
+            (balance (var-get vault-balance))
+        )
+        (if (>= balance VAULT_HIGH_THRESHOLD)
+            MULTIPLIER_ABUNDANCE
+            (if (>= balance VAULT_MEDIUM_THRESHOLD)
+                MULTIPLIER_HIGH
+                (if (>= balance VAULT_LOW_THRESHOLD)
+                    MULTIPLIER_MEDIUM
+                    MULTIPLIER_LOW
+                )
+            )
+        )
+    )
+)
+
+(define-read-only (get-activity-multiplier)
+    (let 
+        (
+            (activity-count (var-get recent-activity-count))
+        )
+        (if (>= activity-count ACTIVITY_HIGH_THRESHOLD)
+            MULTIPLIER_HIGH
+            (if (>= activity-count ACTIVITY_MEDIUM_THRESHOLD)
+                MULTIPLIER_MEDIUM
+                (if (>= activity-count ACTIVITY_LOW_THRESHOLD)
+                    u80
+                    u60
+                )
+            )
+        )
+    )
+)
+
+(define-read-only (calculate-dynamic-bounty (severity uint))
+    (let 
+        (
+            (base-rate (get-bounty-rate severity))
+            (vault-multiplier (get-vault-health-multiplier))
+            (activity-multiplier (get-activity-multiplier))
+            (combined-multiplier (/ (+ vault-multiplier activity-multiplier) u2))
+        )
+        (if (var-get dynamic-pricing-enabled)
+            (/ (* base-rate combined-multiplier) u100)
+            base-rate
+        )
+    )
+)
+
+(define-read-only (get-current-bounty-rate (severity uint))
+    (if (var-get dynamic-pricing-enabled)
+        (calculate-dynamic-bounty severity)
+        (get-bounty-rate severity)
+    )
+)
+
 (define-public (deposit-funds (amount uint))
     (begin
         (asserts! (> amount u0) ERR_INVALID_AMOUNT)
@@ -163,11 +264,13 @@
     (let 
         (
             (report-id (var-get next-report-id))
-            (reward-amount (get-bounty-rate severity))
+            (reward-amount (get-current-bounty-rate severity))
         )
         (asserts! (var-get vault-active) ERR_UNAUTHORIZED)
         (asserts! (and (>= severity SEVERITY_LOW) (<= severity SEVERITY_CRITICAL)) ERR_INVALID_SEVERITY)
         (asserts! (> reward-amount u0) ERR_INVALID_SEVERITY)
+        
+        (update-activity-counter)
         
         (map-set bug-reports report-id {
             reporter: tx-sender,
@@ -258,6 +361,14 @@
     )
 )
 
+(define-public (toggle-dynamic-pricing)
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (var-set dynamic-pricing-enabled (not (var-get dynamic-pricing-enabled)))
+        (ok (var-get dynamic-pricing-enabled))
+    )
+)
+
 (define-public (update-bounty-rate (severity uint) (new-rate uint))
     (begin
         (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
@@ -345,4 +456,23 @@
             total-earned: (get total-earned stats)
         }
     )
+)
+
+(define-read-only (get-pricing-metrics)
+    {
+        vault-balance: (var-get vault-balance),
+        vault-multiplier: (get-vault-health-multiplier),
+        activity-count: (var-get recent-activity-count),
+        activity-multiplier: (get-activity-multiplier),
+        dynamic-enabled: (var-get dynamic-pricing-enabled)
+    }
+)
+
+(define-read-only (preview-dynamic-rates)
+    {
+        low: (get-current-bounty-rate SEVERITY_LOW),
+        medium: (get-current-bounty-rate SEVERITY_MEDIUM),
+        high: (get-current-bounty-rate SEVERITY_HIGH),
+        critical: (get-current-bounty-rate SEVERITY_CRITICAL)
+    }
 )

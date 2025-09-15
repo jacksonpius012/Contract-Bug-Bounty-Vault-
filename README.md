@@ -14,6 +14,7 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 - 📈 **Researcher Stats**: Track performance and earnings of security researchers
 - ⚡ **Emergency Controls**: Pause/resume functionality for security
 - 🏆 **Reputation & Tier System**: Gamified progression with tier-based bonus multipliers
+- 📈 **Dynamic Bounty Pricing**: AI-powered rate adjustments based on vault health and activity
 
 ## 🎯 Severity Levels & Rewards
 
@@ -41,6 +42,27 @@ Researchers earn reputation points and unlock progressive tiers with exclusive b
 - 🟠 High Severity: 50 points
 - 🔴 Critical Severity: 100 points
 
+## 📈 Dynamic Bounty Pricing
+
+Smart contract automatically adjusts bounty rates based on real-time market conditions:
+
+### 🏦 Vault Health Multipliers:
+| Vault Balance | 📊 Health Status | 🎯 Rate Multiplier | 💰 Example (5 STX base) |
+|---------------|------------------|-------------------|-------------------------|
+| < 10 STX | 🔴 Critical | 50% (-50%) | 2.5 STX |
+| 10-50 STX | 🟡 Stable | 100% (base) | 5 STX |
+| 50-100 STX | 🟢 Healthy | 150% (+50%) | 7.5 STX |
+| > 100 STX | 💎 Abundant | 200% (+100%) | 10 STX |
+
+### 📊 Activity-Based Adjustments:
+- **🔥 High Activity** (10+ reports): +50% bonus to attract quality over quantity  
+- **⚡ Medium Activity** (5-9 reports): Standard rates maintained
+- **📉 Low Activity** (2-4 reports): -20% to preserve funds
+- **💤 Minimal Activity** (<2 reports): -40% conservation mode
+
+### 🧮 Smart Rate Calculation:
+`Final Rate = Base Rate × ((Vault Multiplier + Activity Multiplier) ÷ 2)`
+
 ## 🔧 Contract Functions
 
 ### 💼 Admin Functions
@@ -50,6 +72,7 @@ Researchers earn reputation points and unlock progressive tiers with exclusive b
 - `pay-bounty(report-id)` - Pay approved bounty to researcher
 - `update-bounty-rate(severity, new-rate)` - Modify reward amounts
 - `update-tier-multiplier(tier, new-multiplier)` - Adjust tier bonus percentages
+- `toggle-dynamic-pricing()` - Enable/disable dynamic pricing system
 - `withdraw-funds(amount)` - Withdraw unused funds
 - `emergency-pause()` - Pause all submissions
 - `resume-vault()` - Resume normal operations
@@ -65,6 +88,9 @@ Researchers earn reputation points and unlock progressive tiers with exclusive b
 - `get-leaderboard-info(researcher)` - Get researcher's leaderboard data
 - `get-tier-name(tier)` - Get human-readable tier name
 - `calculate-final-reward(base-reward, tier)` - Preview tier-adjusted reward amount
+- `get-current-bounty-rate(severity)` - Get dynamic/current rate for severity level
+- `get-pricing-metrics()` - View vault health and activity metrics
+- `preview-dynamic-rates()` - Preview all current dynamic rates
 
 ## 🚀 Quick Start
 
@@ -86,12 +112,21 @@ clarinet deploy
   u3)
 ```
 
-### 4️⃣ Admin Review & Payment
+### 4️⃣ Check Dynamic Rates
+```clarity
+;; View current dynamic pricing
+(contract-call? .contract-bug-bounty-vault preview-dynamic-rates)
+
+;; Check vault health metrics
+(contract-call? .contract-bug-bounty-vault get-pricing-metrics)
+```
+
+### 5️⃣ Admin Review & Payment
 ```clarity
 ;; Approve the report
 (contract-call? .contract-bug-bounty-vault approve-bug-report u1)
 
-;; Pay the bounty
+;; Pay the bounty (automatically uses dynamic rate)
 (contract-call? .contract-bug-bounty-vault pay-bounty u1)
 ```
 
