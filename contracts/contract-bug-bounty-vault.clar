@@ -8,6 +8,10 @@
 (define-constant ERR_VAULT_EMPTY (err u106))
 (define-constant ERR_INVALID_TIER (err u107))
 (define-constant ERR_INVALID_MULTIPLIER (err u108))
+(define-constant ERR_INSUFFICIENT_STAKE (err u109))
+(define-constant ERR_NO_STAKE_FOUND (err u110))
+(define-constant ERR_UNSTAKE_LOCKED (err u111))
+(define-constant ERR_REWARD_POOL_EMPTY (err u112))
 
 (define-constant SEVERITY_LOW u1)
 (define-constant SEVERITY_MEDIUM u2)
@@ -43,6 +47,10 @@
 (define-constant ACTIVITY_MEDIUM_THRESHOLD u5)
 (define-constant ACTIVITY_HIGH_THRESHOLD u10)
 
+(define-constant MIN_STAKE_AMOUNT u1000000)
+(define-constant LOCK_PERIOD u144)
+(define-constant REWARD_RATE_DENOMINATOR u10000)
+
 (define-map bounty-rates uint uint)
 (define-map bug-reports uint {
     reporter: principal,
@@ -64,6 +72,13 @@
 
 (define-map tier-multipliers uint uint)
 
+(define-map staker-info principal {
+    staked-amount: uint,
+    stake-block: uint,
+    last-claim-block: uint,
+    total-rewards-claimed: uint
+})
+
 (define-data-var next-report-id uint u1)
 (define-data-var vault-balance uint u0)
 (define-data-var total-paid-out uint u0)
@@ -71,6 +86,9 @@
 (define-data-var dynamic-pricing-enabled bool true)
 (define-data-var recent-activity-count uint u0)
 (define-data-var last-activity-reset uint u0)
+(define-data-var total-staked uint u0)
+(define-data-var reward-pool uint u0)
+(define-data-var reward-rate uint u100)
 
 (define-constant STATUS_PENDING u1)
 (define-constant STATUS_APPROVED u2)
@@ -109,6 +127,25 @@
 
 (define-read-only (get-recent-activity-count)
     (var-get recent-activity-count)
+)
+
+(define-read-only (get-total-staked)
+    (var-get total-staked)
+)
+
+(define-read-only (get-reward-pool)
+    (var-get reward-pool)
+)
+
+(define-read-only (get-reward-rate)
+    (var-get reward-rate)
+)
+
+(define-read-only (get-staker-info (staker principal))
+    (default-to
+        {staked-amount: u0, stake-block: u0, last-claim-block: u0, total-rewards-claimed: u0}
+        (map-get? staker-info staker)
+    )
 )
 
 (define-read-only (get-bounty-rate (severity uint))
@@ -475,4 +512,174 @@
         high: (get-current-bounty-rate SEVERITY_HIGH),
         critical: (get-current-bounty-rate SEVERITY_CRITICAL)
     }
+)
+
+(define-read-only (calculate-pending-rewards (staker principal))
+    (let
+        (
+            (info (get-staker-info staker))
+            (staked (get staked-amount info))
+            (last-claim (get last-claim-block info))
+        )
+        (if (is-eq staked u0)
+            u0
+            (let
+                (
+                    (blocks-elapsed (if (> stacks-block-height last-claim) 
+                                        (- stacks-block-height last-claim) 
+                                        u0))
+                    (total-staked-amount (var-get total-staked))
+                )
+                (if (is-eq total-staked-amount u0)
+                    u0
+                    (/ (* (* staked blocks-elapsed) (var-get reward-rate)) 
+                       (* total-staked-amount REWARD_RATE_DENOMINATOR))
+                )
+            )
+        )
+    )
+)
+
+(define-read-only (get-staking-apy)
+    (let
+        (
+            (total-staked-amount (var-get total-staked))
+        )
+        (if (is-eq total-staked-amount u0)
+            u0
+            (/ (* (var-get reward-rate) u144 u365) REWARD_RATE_DENOMINATOR)
+        )
+    )
+)
+
+(define-public (stake-tokens (amount uint))
+    (let
+        (
+            (current-info (get-staker-info tx-sender))
+            (current-staked (get staked-amount current-info))
+            (current-block stacks-block-height)
+        )
+        (asserts! (>= amount MIN_STAKE_AMOUNT) ERR_INSUFFICIENT_STAKE)
+        (asserts! (var-get vault-active) ERR_UNAUTHORIZED)
+        
+        (try! (stx-transfer? amount tx-sender (as-contract tx-sender)))
+        
+        (if (> current-staked u0)
+            (let
+                (
+                    (pending-rewards (calculate-pending-rewards tx-sender))
+                )
+                (map-set staker-info tx-sender {
+                    staked-amount: (+ current-staked amount),
+                    stake-block: (get stake-block current-info),
+                    last-claim-block: current-block,
+                    total-rewards-claimed: (+ (get total-rewards-claimed current-info) pending-rewards)
+                })
+                (if (> pending-rewards u0)
+                    (begin
+                        (asserts! (>= (var-get reward-pool) pending-rewards) ERR_REWARD_POOL_EMPTY)
+                        (try! (as-contract (stx-transfer? pending-rewards tx-sender tx-sender)))
+                        (var-set reward-pool (- (var-get reward-pool) pending-rewards))
+                        true
+                    )
+                    true
+                )
+            )
+            (map-set staker-info tx-sender {
+                staked-amount: amount,
+                stake-block: current-block,
+                last-claim-block: current-block,
+                total-rewards-claimed: u0
+            })
+        )
+        
+        (var-set total-staked (+ (var-get total-staked) amount))
+        (ok amount)
+    )
+)
+
+(define-public (unstake-tokens (amount uint))
+    (let
+        (
+            (current-info (get-staker-info tx-sender))
+            (current-staked (get staked-amount current-info))
+            (stake-block (get stake-block current-info))
+            (current-block stacks-block-height)
+            (blocks-staked (if (> current-block stake-block) (- current-block stake-block) u0))
+        )
+        (asserts! (> current-staked u0) ERR_NO_STAKE_FOUND)
+        (asserts! (>= current-staked amount) ERR_INSUFFICIENT_STAKE)
+        (asserts! (>= blocks-staked LOCK_PERIOD) ERR_UNSTAKE_LOCKED)
+        
+        (let
+            (
+                (pending-rewards (calculate-pending-rewards tx-sender))
+            )
+            (try! (as-contract (stx-transfer? amount tx-sender tx-sender)))
+            
+            (map-set staker-info tx-sender {
+                staked-amount: (- current-staked amount),
+                stake-block: stake-block,
+                last-claim-block: current-block,
+                total-rewards-claimed: (+ (get total-rewards-claimed current-info) pending-rewards)
+            })
+            
+            (if (> pending-rewards u0)
+                (begin
+                    (asserts! (>= (var-get reward-pool) pending-rewards) ERR_REWARD_POOL_EMPTY)
+                    (try! (as-contract (stx-transfer? pending-rewards tx-sender tx-sender)))
+                    (var-set reward-pool (- (var-get reward-pool) pending-rewards))
+                    true
+                )
+                true
+            )
+            
+            (var-set total-staked (- (var-get total-staked) amount))
+            (ok amount)
+        )
+    )
+)
+
+(define-public (claim-staking-rewards)
+    (let
+        (
+            (current-info (get-staker-info tx-sender))
+            (current-staked (get staked-amount current-info))
+            (pending-rewards (calculate-pending-rewards tx-sender))
+            (current-block stacks-block-height)
+        )
+        (asserts! (> current-staked u0) ERR_NO_STAKE_FOUND)
+        (asserts! (> pending-rewards u0) ERR_REWARD_POOL_EMPTY)
+        (asserts! (>= (var-get reward-pool) pending-rewards) ERR_REWARD_POOL_EMPTY)
+        
+        (try! (as-contract (stx-transfer? pending-rewards tx-sender tx-sender)))
+        
+        (map-set staker-info tx-sender {
+            staked-amount: current-staked,
+            stake-block: (get stake-block current-info),
+            last-claim-block: current-block,
+            total-rewards-claimed: (+ (get total-rewards-claimed current-info) pending-rewards)
+        })
+        
+        (var-set reward-pool (- (var-get reward-pool) pending-rewards))
+        (ok pending-rewards)
+    )
+)
+
+(define-public (fund-reward-pool (amount uint))
+    (begin
+        (asserts! (> amount u0) ERR_INVALID_AMOUNT)
+        (try! (stx-transfer? amount tx-sender (as-contract tx-sender)))
+        (var-set reward-pool (+ (var-get reward-pool) amount))
+        (ok amount)
+    )
+)
+
+(define-public (set-reward-rate (new-rate uint))
+    (begin
+        (asserts! (is-eq tx-sender CONTRACT_OWNER) ERR_UNAUTHORIZED)
+        (asserts! (> new-rate u0) ERR_INVALID_AMOUNT)
+        (var-set reward-rate new-rate)
+        (ok new-rate)
+    )
 )

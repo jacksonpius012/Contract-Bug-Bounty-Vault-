@@ -15,6 +15,7 @@ A decentralized bug bounty vault built on Stacks that rewards security researche
 - ⚡ **Emergency Controls**: Pause/resume functionality for security
 - 🏆 **Reputation & Tier System**: Gamified progression with tier-based bonus multipliers
 - 📈 **Dynamic Bounty Pricing**: AI-powered rate adjustments based on vault health and activity
+- 💎 **Community Staking Pool**: Decentralized funding with yield generation for liquidity providers
 
 ## 🎯 Severity Levels & Rewards
 
@@ -63,6 +64,31 @@ Smart contract automatically adjusts bounty rates based on real-time market cond
 ### 🧮 Smart Rate Calculation:
 `Final Rate = Base Rate × ((Vault Multiplier + Activity Multiplier) ÷ 2)`
 
+## 💎 Community Staking Pool
+
+Transform passive holders into active vault supporters through decentralized liquidity provision:
+
+### 🏦 Staking Mechanics:
+- **💰 Minimum Stake**: 1 STX to participate
+- **🔒 Lock Period**: 144 blocks (~24 hours) minimum hold time
+- **📈 Dynamic APY**: Rewards scale based on total pool participation
+- **⚡ Auto-Compound**: Restaking automatically claims and compounds rewards
+
+### 💸 Yield Generation:
+| Pool TVL | 📊 Base APY | 🎯 Example Yearly Return |
+|----------|-------------|--------------------------|
+| < 10 STX | ~5.3% | 0.53 STX per 10 staked |
+| 10-50 STX | ~5.3% | 2.65 STX per 50 staked |
+| > 100 STX | ~5.3% | 5.3 STX per 100 staked |
+
+**Reward Formula**: `Rewards = (Staked Amount × Blocks Held × Reward Rate) ÷ (Total Staked × 10000)`
+
+### 🎮 Staking Actions:
+- **Stake**: Lock STX and start earning block-by-block rewards
+- **Unstake**: Withdraw principal after lock period (auto-claims rewards)
+- **Claim**: Harvest accumulated rewards without unstaking
+- **Fund Pool**: Anyone can contribute to reward pool sustainability
+
 ## 🔧 Contract Functions
 
 ### 💼 Admin Functions
@@ -73,12 +99,19 @@ Smart contract automatically adjusts bounty rates based on real-time market cond
 - `update-bounty-rate(severity, new-rate)` - Modify reward amounts
 - `update-tier-multiplier(tier, new-multiplier)` - Adjust tier bonus percentages
 - `toggle-dynamic-pricing()` - Enable/disable dynamic pricing system
+- `set-reward-rate(new-rate)` - Adjust staking APY rate
 - `withdraw-funds(amount)` - Withdraw unused funds
 - `emergency-pause()` - Pause all submissions
 - `resume-vault()` - Resume normal operations
 
 ### 🔍 Researcher Functions
 - `submit-bug-report(title, description, severity)` - Submit a new vulnerability report
+
+### 💎 Community Staking Functions
+- `stake-tokens(amount)` - Stake STX to earn rewards and support vault
+- `unstake-tokens(amount)` - Withdraw staked tokens after lock period
+- `claim-staking-rewards()` - Harvest accumulated rewards
+- `fund-reward-pool(amount)` - Contribute to reward pool sustainability
 
 ### 📊 Read-Only Functions
 - `get-vault-balance()` - Check current vault balance
@@ -91,6 +124,10 @@ Smart contract automatically adjusts bounty rates based on real-time market cond
 - `get-current-bounty-rate(severity)` - Get dynamic/current rate for severity level
 - `get-pricing-metrics()` - View vault health and activity metrics
 - `preview-dynamic-rates()` - Preview all current dynamic rates
+- `get-staker-info(staker)` - View staking balance, rewards, and history
+- `calculate-pending-rewards(staker)` - Calculate unclaimed rewards
+- `get-staking-apy()` - Get current annual percentage yield
+- `get-total-staked()` - View total STX locked in staking pool
 
 ## 🚀 Quick Start
 
@@ -121,7 +158,19 @@ clarinet deploy
 (contract-call? .contract-bug-bounty-vault get-pricing-metrics)
 ```
 
-### 5️⃣ Admin Review & Payment
+### 5️⃣ Stake Tokens to Support Vault
+```clarity
+;; Stake 10 STX to earn rewards
+(contract-call? .contract-bug-bounty-vault stake-tokens u10000000)
+
+;; Check your pending rewards
+(contract-call? .contract-bug-bounty-vault calculate-pending-rewards tx-sender)
+
+;; Claim rewards without unstaking
+(contract-call? .contract-bug-bounty-vault claim-staking-rewards)
+```
+
+### 6️⃣ Admin Review & Payment
 ```clarity
 ;; Approve the report
 (contract-call? .contract-bug-bounty-vault approve-bug-report u1)
@@ -136,22 +185,30 @@ clarinet deploy
    - Deploy the contract
    - Deposit initial funding (e.g., 100 STX)
    - Set appropriate bounty rates
+   - Fund reward pool for stakers
 
-2. **🕵️ Security Researcher**
+2. **💎 Community Participation**
+   - Stake STX to support vault liquidity
+   - Earn passive yield on staked tokens
+   - Claim rewards or auto-compound
+
+3. **🕵️ Security Researcher**
    - Review the target contract
    - Find a vulnerability
    - Submit detailed bug report with appropriate severity
+   - Earn reputation and tier bonuses
 
-3. **👨‍💼 Admin Review**
+4. **👨‍💼 Admin Review**
    - Review submitted reports
    - Verify vulnerability claims
    - Approve valid reports
    - Process payments to researchers
 
-4. **📊 Tracking & Analytics**
-   - Monitor vault balance
-   - Track researcher performance
+5. **📊 Tracking & Analytics**
+   - Monitor vault balance and staking TVL
+   - Track researcher performance and tier progression
    - Analyze security improvement metrics
+   - View dynamic pricing adjustments
 
 ## 🔒 Security Features
 
@@ -204,6 +261,10 @@ clarinet test
 | 104 | ERR_REPORT_ALREADY_PROCESSED | Report already reviewed |
 | 105 | ERR_INVALID_SEVERITY | Severity level out of range |
 | 106 | ERR_VAULT_EMPTY | No funds available in vault |
+| 109 | ERR_INSUFFICIENT_STAKE | Stake amount below minimum |
+| 110 | ERR_NO_STAKE_FOUND | No active stake for user |
+| 111 | ERR_UNSTAKE_LOCKED | Lock period not yet elapsed |
+| 112 | ERR_REWARD_POOL_EMPTY | Insufficient reward pool balance |
 
 ## 🎓 Educational Value
 
@@ -213,6 +274,8 @@ This contract demonstrates:
 - **💰 Token Economics**: Managing bounty pools and payouts
 - **📊 Data Management**: Efficient storage and retrieval patterns
 - **🔄 State Management**: Proper status tracking and transitions
+- **🏦 DeFi Staking Mechanics**: Block-based reward distribution and yield generation
+- **⚖️ Liquidity Provision**: Community-funded sustainability models
 
 ---
 
