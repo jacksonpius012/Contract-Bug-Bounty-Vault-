@@ -514,6 +514,24 @@
     }
 )
 
+(define-read-only (preview-payout (reporter principal) (severity uint))
+    (let
+        (
+            (stats (get-researcher-stats reporter))
+            (tier (get current-tier stats))
+            (base (get-current-bounty-rate severity))
+            (final (calculate-final-reward base tier))
+        )
+        {
+            reporter: reporter,
+            severity: severity,
+            tier: tier,
+            base-reward: base,
+            final-reward: final
+        }
+    )
+)
+
 (define-read-only (calculate-pending-rewards (staker principal))
     (let
         (
