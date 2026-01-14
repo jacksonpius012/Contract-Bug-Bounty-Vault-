@@ -62,6 +62,8 @@
     submitted-at: uint
 })
 
+(define-map report-hashes uint (buff 32))
+
 (define-map researcher-stats principal {
     total-reports: uint,
     successful-reports: uint,
@@ -700,4 +702,22 @@
         (var-set reward-rate new-rate)
         (ok new-rate)
     )
+)
+
+(define-public (set-report-hash (report-id uint) (hash (buff 32)))
+    (let
+        (
+            (report (unwrap! (map-get? bug-reports report-id) ERR_REPORT_NOT_FOUND))
+            (owner (get reporter report))
+            (status (get status report))
+        )
+        (asserts! (is-eq owner tx-sender) ERR_UNAUTHORIZED)
+        (asserts! (is-eq status STATUS_PENDING) ERR_REPORT_ALREADY_PROCESSED)
+        (map-set report-hashes report-id hash)
+        (ok true)
+    )
+)
+
+(define-read-only (get-report-hash (report-id uint))
+    (map-get? report-hashes report-id)
 )
